@@ -10,4 +10,8 @@ public final class XposedHelpers {
     public static Object callMethod(Object obj, String methodName, Object... args) {
         throw new UnsupportedOperationException("Stub!");
     }
+
+    public static Object callStaticMethod(Class<?> clazz, String methodName, Object... args) {
+        throw new UnsupportedOperationException("Stub!");
+    }
 }

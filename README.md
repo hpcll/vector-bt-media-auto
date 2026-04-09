@@ -21,6 +21,13 @@
 - 当前版本：
   `1.0.0`
 
+## 已验证环境
+
+- Xiaomi 10 Pro
+  HyperOS 1
+- Xiaomi 17 Pro
+  HyperOS 3
+
 ## 构建
 
 ```sh

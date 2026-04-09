@@ -27,6 +27,7 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
     private static final String TAG = "VectorBtMediaAuto";
     private static final String TARGET_PACKAGE = "com.android.bluetooth";
     private static final String A2DP_SERVICE_CLASS = "com.android.bluetooth.a2dp.A2dpService";
+    private static final String ADAPTER_SERVICE_CLASS = "com.android.bluetooth.btservice.AdapterService";
     private static final String DISALLOW_RECONNECT_PROP = "persist.vendor.bt.a2dp.disallow_reconnectlist";
     private static final int POLICY_ALLOWED = 100;
     private static final int POLICY_FORBIDDEN = 0;
@@ -35,6 +36,7 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
     private static final Object LOCK = new Object();
 
     private static volatile Object sA2dpService;
+    private static volatile ClassLoader sBluetoothClassLoader;
     private static volatile Context sContext;
     private static volatile BroadcastReceiver sScreenReceiver;
     private static volatile boolean sReceiverRegistered;
@@ -48,8 +50,61 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
         }
 
         log("loaded package=" + lpparam.packageName + " process=" + lpparam.processName);
+        sBluetoothClassLoader = lpparam.classLoader;
 
         final Class<?> a2dpServiceClass = XposedHelpers.findClass(A2DP_SERVICE_CLASS, lpparam.classLoader);
+        final Class<?> adapterServiceClass = XposedHelpers.findClass(ADAPTER_SERVICE_CLASS, lpparam.classLoader);
+
+        XposedBridge.hookAllMethods(adapterServiceClass, "getAdapterService", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.result instanceof Context) {
+                    installHooks((Context) param.result, null, "adapter/getAdapterService");
+                }
+            }
+        });
+
+        XposedBridge.hookAllMethods(a2dpServiceClass, "getA2dpService", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (param.result instanceof Context) {
+                    installHooks((Context) param.result, param.result, "a2dp/getA2dpService");
+                }
+            }
+        });
+
+        XposedBridge.hookAllMethods(adapterServiceClass, "onCreate", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof Context)) {
+                    log("AdapterService.onCreate: thisObject is not a Context");
+                    return;
+                }
+                installHooks((Context) param.thisObject, null, "adapter/onCreate");
+            }
+        });
+
+        XposedBridge.hookAllMethods(adapterServiceClass, "start", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof Context)) {
+                    log("AdapterService.start: thisObject is not a Context");
+                    return;
+                }
+                installHooks((Context) param.thisObject, null, "adapter/start");
+            }
+        });
+
+        XposedBridge.hookAllMethods(a2dpServiceClass, "onCreate", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (!(param.thisObject instanceof Context)) {
+                    log("A2dpService.onCreate: thisObject is not a Context");
+                    return;
+                }
+                installHooks((Context) param.thisObject, param.thisObject, "onCreate");
+            }
+        });
 
         XposedBridge.hookAllMethods(a2dpServiceClass, "start", new XC_MethodHook() {
             @Override
@@ -68,12 +123,18 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
                 teardownHooks("cleanup");
             }
         });
+
+        tryInstallFromSingletons(adapterServiceClass, a2dpServiceClass);
     }
 
     private static void installHooks(Context context, Object a2dpService, String reason) {
         synchronized (LOCK) {
             sContext = context;
-            sA2dpService = a2dpService;
+            if (a2dpService != null) {
+                sA2dpService = a2dpService;
+            } else {
+                sA2dpService = resolveA2dpService();
+            }
             sLastDeviceAddress = readLastDeviceAddress(context);
 
             if (sReceiverRegistered) {
@@ -104,9 +165,32 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
             context.registerReceiver(sScreenReceiver, filter);
             sReceiverRegistered = true;
             log("installHooks: receiver registered reason=" + reason);
+            log("installHooks: lastConfiguredTarget=" + readConfiguredTargetDevice());
+            log("installHooks: a2dpServiceResolved=" + (sA2dpService != null));
         }
 
         syncWithCurrentState("install/" + reason);
+    }
+
+    private static void tryInstallFromSingletons(Class<?> adapterServiceClass, Class<?> a2dpServiceClass) {
+        try {
+            final Object adapterService = XposedHelpers.callStaticMethod(adapterServiceClass, "getAdapterService");
+            if (adapterService instanceof Context) {
+                installHooks((Context) adapterService, null, "handleLoadPackage/adapterSingleton");
+                return;
+            }
+        } catch (Throwable t) {
+            log("tryInstallFromSingletons: adapter singleton unavailable " + t);
+        }
+
+        try {
+            final Object a2dpService = XposedHelpers.callStaticMethod(a2dpServiceClass, "getA2dpService");
+            if (a2dpService instanceof Context) {
+                installHooks((Context) a2dpService, a2dpService, "handleLoadPackage/a2dpSingleton");
+            }
+        } catch (Throwable t) {
+            log("tryInstallFromSingletons: a2dp singleton unavailable " + t);
+        }
     }
 
     private static void teardownHooks(String reason) {
@@ -158,12 +242,14 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
         sLastToggleAt = now;
 
         final Object a2dpService = sA2dpService;
-        if (a2dpService == null) {
+        final Object service = a2dpService != null ? a2dpService : resolveA2dpService();
+        if (service == null) {
             log("applyDesiredPolicy: a2dpService is null");
             return;
         }
+        sA2dpService = service;
 
-        final BluetoothDevice device = resolveTargetDevice(a2dpService);
+        final BluetoothDevice device = resolveTargetDevice(service);
         if (device == null) {
             log("applyDesiredPolicy: no target device reason=" + reason);
             return;
@@ -175,7 +261,7 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
         final int targetPolicy = enableMediaAudio ? POLICY_ALLOWED : POLICY_FORBIDDEN;
         try {
             final Object result = XposedHelpers.callMethod(
-                    a2dpService, "setConnectionPolicy", device, Integer.valueOf(targetPolicy));
+                    service, "setConnectionPolicy", device, Integer.valueOf(targetPolicy));
             log("setConnectionPolicy address=" + device.getAddress()
                     + " policy=" + targetPolicy + " result=" + result
                     + " reason=" + reason);
@@ -186,10 +272,10 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
 
         try {
             if (enableMediaAudio) {
-                final Object connectResult = XposedHelpers.callMethod(a2dpService, "connect", device);
+                final Object connectResult = XposedHelpers.callMethod(service, "connect", device);
                 log("connect address=" + device.getAddress() + " result=" + connectResult);
             } else {
-                final Object disconnectResult = XposedHelpers.callMethod(a2dpService, "disconnect", device);
+                final Object disconnectResult = XposedHelpers.callMethod(service, "disconnect", device);
                 log("disconnect address=" + device.getAddress() + " result=" + disconnectResult);
             }
         } catch (Throwable t) {
@@ -240,6 +326,26 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
         }
 
         return null;
+    }
+
+    private static Object resolveA2dpService() {
+        final ClassLoader classLoader = sBluetoothClassLoader;
+        if (classLoader == null) {
+            log("resolveA2dpService: classLoader is null");
+            return null;
+        }
+
+        try {
+            final Class<?> a2dpServiceClass = XposedHelpers.findClass(A2DP_SERVICE_CLASS, classLoader);
+            final Object service = XposedHelpers.callStaticMethod(a2dpServiceClass, "getA2dpService");
+            if (service != null) {
+                log("resolveA2dpService: got singleton instance");
+            }
+            return service;
+        } catch (Throwable t) {
+            log("resolveA2dpService failed " + t);
+            return null;
+        }
     }
 
     private static void rememberLastDevice(String address) {

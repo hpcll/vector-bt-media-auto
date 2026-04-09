@@ -3,7 +3,6 @@ package com.humiles.vectorbtmediaauto;
 import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
-import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -31,10 +30,8 @@ public final class DeviceSelectActivity extends Activity {
     private static final String STATUS_PERMISSION = "需要授予“附近设备/蓝牙连接”权限，才能读取已配对蓝牙设备。";
     private static final String STATUS_BT_UNAVAILABLE = "当前设备无法使用蓝牙适配器。";
     private static final String STATUS_NO_BONDED = "未找到已配对的蓝牙设备。";
-    private static final String STATUS_NO_AUDIO = "未找到可用于音频的已配对蓝牙设备。";
     private static final String STATUS_TAP_TO_SELECT = "点击下面的设备，将其设为自动切换目标。";
     private static final String STATUS_SELECTED_PREFIX = "当前选择：";
-    private static final String STATUS_SELECTED_NONE = "未设置";
     private static final String STATUS_SINGLE_DEVICE_ONLY = "当前版本仅支持选择 1 个蓝牙设备。";
     private static final String DEVICE_SELECTED_PREFIX = "[已选择] ";
     private static final String DEVICE_UNKNOWN = "未知设备";
@@ -142,22 +139,15 @@ public final class DeviceSelectActivity extends Activity {
         }
 
         for (BluetoothDevice device : bondedDevices) {
-            if (!isPotentialAudioDevice(device)) {
-                continue;
-            }
             devices.add(device);
             final boolean isSelected = selected != null
                     && selected.equalsIgnoreCase(device.getAddress());
             adapter.add(formatDevice(device, isSelected));
         }
 
-        if (devices.isEmpty()) {
-            statusView.setText(STATUS_NO_AUDIO + "\n" + STATUS_SINGLE_DEVICE_ONLY);
-        } else {
-            statusView.setText(selected == null
-                    ? STATUS_TAP_TO_SELECT + "\n" + STATUS_SINGLE_DEVICE_ONLY
-                    : STATUS_SELECTED_PREFIX + formatSelectedSummary(selected) + "\n" + STATUS_SINGLE_DEVICE_ONLY);
-        }
+        statusView.setText(selected == null
+                ? STATUS_TAP_TO_SELECT + "\n" + STATUS_SINGLE_DEVICE_ONLY
+                : STATUS_SELECTED_PREFIX + formatSelectedSummary(selected) + "\n" + STATUS_SINGLE_DEVICE_ONLY);
     }
 
     private boolean hasBluetoothConnectPermission() {
@@ -192,22 +182,6 @@ public final class DeviceSelectActivity extends Activity {
             }
         }
         return selectedAddress;
-    }
-
-    private boolean isPotentialAudioDevice(BluetoothDevice device) {
-        final BluetoothClass btClass = device.getBluetoothClass();
-        if (btClass == null) {
-            return true;
-        }
-
-        final int deviceClass = btClass.getDeviceClass();
-        final int majorClass = btClass.getMajorDeviceClass();
-        return majorClass == BluetoothClass.Device.Major.AUDIO_VIDEO
-                || deviceClass == BluetoothClass.Device.AUDIO_VIDEO_HEADPHONES
-                || deviceClass == BluetoothClass.Device.AUDIO_VIDEO_WEARABLE_HEADSET
-                || deviceClass == BluetoothClass.Device.AUDIO_VIDEO_LOUDSPEAKER
-                || deviceClass == BluetoothClass.Device.AUDIO_VIDEO_CAR_AUDIO
-                || deviceClass == BluetoothClass.Device.AUDIO_VIDEO_HANDSFREE;
     }
 
     private void saveTargetDevice(String address) {
