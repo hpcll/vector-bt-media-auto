@@ -9,11 +9,13 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.widget.CompoundButton;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
@@ -33,9 +35,10 @@ public final class DeviceSelectActivity extends Activity {
     private static final String STATUS_TAP_TO_SELECT = "点击下面的设备，将其设为自动切换目标。";
     private static final String STATUS_SELECTED_PREFIX = "当前选择：";
     private static final String STATUS_SINGLE_DEVICE_ONLY = "当前版本仅支持选择 1 个蓝牙设备。";
+    private static final String STATUS_DISABLED = "自动切换已关闭。";
     private static final String DEVICE_SELECTED_PREFIX = "[已选择] ";
     private static final String DEVICE_UNKNOWN = "未知设备";
-    private static final String FOOTER = "开发者：胡九九\n版本：1.0.0";
+    private static final String FOOTER = "开发者：胡九九\n版本：1.1.0";
 
     private final List<BluetoothDevice> devices = new ArrayList<>();
 
@@ -55,6 +58,20 @@ public final class DeviceSelectActivity extends Activity {
         statusView = new TextView(this);
         statusView.setTextSize(16f);
         root.addView(statusView, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        final Switch enableSwitch = new Switch(this);
+        enableSwitch.setText("启用自动切换");
+        enableSwitch.setChecked(readEnabled());
+        enableSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                saveEnabled(isChecked);
+                refreshDeviceList();
+            }
+        });
+        root.addView(enableSwitch, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -129,6 +146,7 @@ public final class DeviceSelectActivity extends Activity {
 
         final Set<BluetoothDevice> bondedDevices = bluetoothAdapter.getBondedDevices();
         final String selected = readTargetDevice();
+        final boolean enabled = readEnabled();
 
         devices.clear();
         adapter.clear();
@@ -145,9 +163,17 @@ public final class DeviceSelectActivity extends Activity {
             adapter.add(formatDevice(device, isSelected));
         }
 
-        statusView.setText(selected == null
-                ? STATUS_TAP_TO_SELECT + "\n" + STATUS_SINGLE_DEVICE_ONLY
-                : STATUS_SELECTED_PREFIX + formatSelectedSummary(selected) + "\n" + STATUS_SINGLE_DEVICE_ONLY);
+        final StringBuilder status = new StringBuilder();
+        if (!enabled) {
+            status.append(STATUS_DISABLED).append('\n');
+        }
+        if (selected == null) {
+            status.append(STATUS_TAP_TO_SELECT);
+        } else {
+            status.append(STATUS_SELECTED_PREFIX).append(formatSelectedSummary(selected));
+        }
+        status.append('\n').append(STATUS_SINGLE_DEVICE_ONLY);
+        statusView.setText(status.toString());
     }
 
     private boolean hasBluetoothConnectPermission() {
@@ -193,6 +219,17 @@ public final class DeviceSelectActivity extends Activity {
     private String readTargetDevice() {
         return getSharedPreferences(ModuleConfig.PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(ModuleConfig.PREF_TARGET_DEVICE, null);
+    }
+
+    private void saveEnabled(boolean enabled) {
+        final SharedPreferences prefs = getSharedPreferences(ModuleConfig.PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(ModuleConfig.PREF_ENABLED, enabled).apply();
+        makePrefsWorldReadable();
+    }
+
+    private boolean readEnabled() {
+        return getSharedPreferences(ModuleConfig.PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(ModuleConfig.PREF_ENABLED, true);
     }
 
     private void makePrefsWorldReadable() {

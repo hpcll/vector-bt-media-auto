@@ -19,7 +19,7 @@
 - 模块包名：
   `com.humiles.vectorbtmediaauto`
 - 当前版本：
-  `1.0.0`
+  `1.1.0`
 
 ## 已验证环境
 
@@ -37,12 +37,12 @@ sh build.sh
 
 默认输出：
 
-- `build/vector-bt-media-auto.apk`
+- `build/bt-media-helper-v1.1.0.apk`
 
 ## 安装
 
 ```sh
-adb install -r build/vector-bt-media-auto.apk
+adb install -r build/bt-media-helper-v1.1.0.apk
 ```
 
 安装后在 `LSPosed/vector` 中：

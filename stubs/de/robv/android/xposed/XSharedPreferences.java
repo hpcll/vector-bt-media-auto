@@ -8,4 +8,8 @@ public class XSharedPreferences {
     public String getString(String key, String defValue) {
         return defValue;
     }
+
+    public boolean getBoolean(String key, boolean defValue) {
+        return defValue;
+    }
 }

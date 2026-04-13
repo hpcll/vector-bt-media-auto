@@ -234,6 +234,11 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
     }
 
     private static void applyDesiredPolicy(boolean enableMediaAudio, String reason) {
+        if (!isFeatureEnabled()) {
+            log("applyDesiredPolicy: feature disabled reason=" + reason);
+            return;
+        }
+
         final long now = System.currentTimeMillis();
         if (now - sLastToggleAt < TOGGLE_DEBOUNCE_MS) {
             log("applyDesiredPolicy: debounced reason=" + reason);
@@ -295,36 +300,7 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
                 log("resolveTargetDevice: configured device invalid " + t);
             }
         }
-
-        try {
-            final Object active = XposedHelpers.callMethod(a2dpService, "getActiveDevice");
-            if (active instanceof BluetoothDevice) {
-                return (BluetoothDevice) active;
-            }
-        } catch (Throwable t) {
-            log("resolveTargetDevice: getActiveDevice failed " + t);
-        }
-
-        try {
-            final Object connected = XposedHelpers.callMethod(a2dpService, "getConnectedDevices");
-            if (connected instanceof List) {
-                final List<?> devices = (List<?>) connected;
-                if (!devices.isEmpty() && devices.get(0) instanceof BluetoothDevice) {
-                    return (BluetoothDevice) devices.get(0);
-                }
-            }
-        } catch (Throwable t) {
-            log("resolveTargetDevice: getConnectedDevices failed " + t);
-        }
-
-        if (!TextUtils.isEmpty(sLastDeviceAddress)) {
-            try {
-                return BluetoothAdapter.getDefaultAdapter().getRemoteDevice(sLastDeviceAddress);
-            } catch (Throwable t) {
-                log("resolveTargetDevice: getRemoteDevice failed " + t);
-            }
-        }
-
+        log("resolveTargetDevice: no configured target");
         return null;
     }
 
@@ -373,6 +349,18 @@ public final class BtMediaAutoHook implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             log("readConfiguredTargetDevice failed " + t);
             return null;
+        }
+    }
+
+    private static boolean isFeatureEnabled() {
+        try {
+            final XSharedPreferences prefs =
+                    new XSharedPreferences(ModuleConfig.MODULE_PACKAGE, ModuleConfig.PREFS_NAME);
+            prefs.reload();
+            return prefs.getBoolean(ModuleConfig.PREF_ENABLED, true);
+        } catch (Throwable t) {
+            log("isFeatureEnabled failed " + t);
+            return true;
         }
     }
 

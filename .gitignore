@@ -1,5 +1,6 @@
 build/
 .DS_Store
 .idea/
+*.iml
 signing/*.jks
 signing/*.env
